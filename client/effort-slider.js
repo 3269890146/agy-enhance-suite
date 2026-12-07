@@ -6606,17 +6606,43 @@
 
     function findOrchestratorPickerEffortSpan(row) {
       if (!row) return null;
-      var leftWrap = row.firstElementChild;
-      if (leftWrap && leftWrap.tagName === "SPAN" && leftWrap.children && leftWrap.children.length >= 2) {
-        var candidate = leftWrap.children[1];
-        if (candidate && candidate.tagName === "SPAN") return candidate;
-      }
+      var modelBase = (row.getAttribute && row.getAttribute("data-model-base")) || "";
+      var normBase = String(modelBase).trim().toLowerCase();
+      var looksLikeModelName = function (el) {
+        if (!el) return false;
+        var t = String(el.textContent || "").trim().toLowerCase();
+        if (!t) return false;
+        if (normBase && (t === normBase || t.indexOf(normBase) >= 0 || normBase.indexOf(t) >= 0)) return true;
+        return /\b(gemini|claude|gpt|opus|sonnet|neon|carbon|hydrogen|argon)\b/i.test(t);
+      };
+
+      // 优先匹配 Antigravity 原生档位节点 span.opacity-70（绝不误伤模型名）
       if (typeof row.querySelector === "function") {
+        var opSpans = row.querySelectorAll ? row.querySelectorAll("span.opacity-70") : [];
+        for (var oi = 0; oi < opSpans.length; oi += 1) {
+          if (!looksLikeModelName(opSpans[oi])) return opSpans[oi];
+        }
         var opSpan = row.querySelector("span.opacity-70");
-        if (opSpan) return opSpan;
+        if (opSpan && !looksLikeModelName(opSpan)) return opSpan;
       }
+
+      // 兼容左侧容器内包含 [<svg图标>, <span>模型名</span>, <span>档位</span>] 或 [<span>模型名</span>, <span>档位</span>]
+      var leftWrap = row.firstElementChild;
+      if (leftWrap && leftWrap.children && leftWrap.children.length >= 2) {
+        var spanChildren = [];
+        for (var ci = 0; ci < leftWrap.children.length; ci += 1) {
+          if (leftWrap.children[ci] && leftWrap.children[ci].tagName === "SPAN") {
+            spanChildren.push(leftWrap.children[ci]);
+          }
+        }
+        if (spanChildren.length >= 2) {
+          var lastSpan = spanChildren[spanChildren.length - 1];
+          if (!looksLikeModelName(lastSpan)) return lastSpan;
+        }
+      }
+
       if (row.children && row.children.length >= 2 && row.children[1] && row.children[1].tagName === "SPAN") {
-        return row.children[1];
+        if (!looksLikeModelName(row.children[1])) return row.children[1];
       }
       return null;
     }

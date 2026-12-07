@@ -409,6 +409,23 @@ const server = createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === '/api/assets/rope-gemini.png' && (method === 'GET' || method === 'HEAD')) {
+      const ropePath = join(ROOT_DIR, 'assets', 'rope-gemini.png');
+      if (!existsSync(ropePath)) {
+        sendJson(res, 404, { ok: false, error: '未找到挂绳立绘文件' });
+        return;
+      }
+      const buf = readFileSync(ropePath);
+      res.writeHead(200, {
+        'Content-Type': 'image/png',
+        'Content-Length': buf.length,
+        'Cache-Control': 'public, max-age=3600',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(method === 'HEAD' ? undefined : buf);
+      return;
+    }
+
     if (pathname === '/api/wallpapers' && method === 'GET') {
       const force = urlObj.searchParams.get('refresh') === '1';
       await refreshInventory(force);

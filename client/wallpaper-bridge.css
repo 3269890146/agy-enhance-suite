@@ -169,48 +169,151 @@ html[data-ag-we-active="1"][data-ag-we-glass="1"] :is(pre, .code-block, .monaco-
   background-color: color-mix(in oklab, var(--ag-we-base-card) 90%, transparent) !important;
 }
 
-/* 4. 右上角悬浮极简快捷按钮 */
-#ag-we-quick-btn {
-  position: fixed;
-  top: 42px;
-  /* 预留 92px 右边距，避开顶部工具栏最右侧两个原生分屏/侧边栏切换按钮 */
-  right: 92px;
-  z-index: 9990;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--ag-we-glass-edge, rgba(128, 128, 128, 0.25));
-  background-color: color-mix(in oklab, var(--ag-we-base-card, #1F1E1D) 72%, transparent);
-  backdrop-filter: blur(14px) saturate(130%);
-  -webkit-backdrop-filter: blur(14px) saturate(130%);
-  color: var(--foreground, #1F1E1D);
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-  transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease, opacity 160ms ease;
+/* 4. 顶部可自由拖动 & 向下拉绳打开壁纸库的猫娘拉绳挂件 */
+@keyframes ag-we-rope-sway {
+  0%, 100% { transform: rotate(-1.6deg); }
+  50% { transform: rotate(1.6deg); }
 }
 
-#ag-we-quick-btn:hover {
-  border-color: var(--primary, #D97757);
-  transform: translateY(-1px);
+#ag-we-quick-btn {
+  position: fixed;
+  top: 0;
+  left: 82%;
+  z-index: 9990;
+  width: 72px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-app-region: no-drag;
+  touch-action: none;
+  cursor: grab;
+  transform-origin: 32.87% 0;
+  animation: ag-we-rope-sway 5.2s ease-in-out infinite;
+  transition: opacity 180ms ease;
+}
+
+#ag-we-quick-btn:hover,
+#ag-we-quick-btn[data-dragging="1"],
+#ag-we-quick-btn[data-pulling="1"] {
+  animation-play-state: paused;
+}
+
+#ag-we-quick-btn[data-dragging="1"],
+#ag-we-quick-btn[data-pulling="1"] {
+  cursor: grabbing;
+}
+
+#ag-we-quick-btn[data-paused="1"] {
+  opacity: 0.72;
+}
+
+#ag-we-quick-btn[data-paused="1"]:hover {
+  opacity: 1;
 }
 
 #ag-we-quick-btn[hidden] {
   display: none !important;
 }
 
-#ag-we-quick-btn .ag-we-q-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background-color: var(--primary, #D97757);
-  flex-shrink: 0;
+/* 顶部延伸编织麻绳：向下拉时平滑拉长，松手带 Q 弹回弹 */
+#ag-we-quick-btn .ag-we-rope-ext {
+  position: relative;
+  left: 32.87%;
+  transform: translateX(-50%);
+  width: 3.4px;
+  height: 0px;
+  background:
+    repeating-linear-gradient(
+      -52deg,
+      #f2cf7e 0px,
+      #f2cf7e 2.4px,
+      #b57e2d 2.4px,
+      #b57e2d 4.8px
+    );
+  box-shadow:
+    inset 0.6px 0 0 rgba(255, 245, 210, 0.65),
+    inset -0.6px 0 0 rgba(95, 58, 12, 0.55),
+    0 1px 4px rgba(0, 0, 0, 0.35);
+  border-radius: 0 0 2px 2px;
+  pointer-events: none;
+  transition: height 320ms cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+#ag-we-quick-btn[data-pulling="1"] .ag-we-rope-ext {
+  transition: none;
+}
+
+#ag-we-quick-btn .ag-we-rope-img {
+  display: block;
+  width: 72px;
+  height: auto;
+  margin-top: -1px;
+  pointer-events: none;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.36));
+  transition: transform 180ms cubic-bezier(0.22, 1.3, 0.36, 1), filter 180ms ease;
+}
+
+#ag-we-quick-btn:hover .ag-we-rope-img {
+  transform: scale(1.04);
+  filter: drop-shadow(0 7px 14px rgba(124, 92, 255, 0.38));
+}
+
+#ag-we-quick-btn[data-armed="1"] .ag-we-rope-img {
+  transform: scale(1.07);
+  filter: drop-shadow(0 8px 18px rgba(217, 119, 87, 0.55));
+}
+
+/* 悬停或下拉时的极简中文提示气泡 */
+#ag-we-quick-btn .ag-we-rope-tip {
+  position: absolute;
+  top: 54px;
+  left: 50%;
+  transform: translate(-50%, 4px);
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(20, 20, 24, 0.9);
+  color: #f4f4f6;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  transition: opacity 150ms ease, transform 150ms ease, border-color 150ms ease;
+}
+
+#ag-we-quick-btn[data-edge="right"] .ag-we-rope-tip {
+  left: auto;
+  right: 0;
+  transform: translate(0, 4px);
+}
+
+#ag-we-quick-btn[data-edge="left"] .ag-we-rope-tip {
+  left: 0;
+  transform: translate(0, 4px);
+}
+
+#ag-we-quick-btn:hover .ag-we-rope-tip,
+#ag-we-quick-btn[data-pulling="1"] .ag-we-rope-tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+#ag-we-quick-btn[data-edge="right"]:hover .ag-we-rope-tip,
+#ag-we-quick-btn[data-edge="right"][data-pulling="1"] .ag-we-rope-tip,
+#ag-we-quick-btn[data-edge="left"]:hover .ag-we-rope-tip,
+#ag-we-quick-btn[data-edge="left"][data-pulling="1"] .ag-we-rope-tip {
+  transform: translate(0, 0);
+}
+
+#ag-we-quick-btn[data-armed="1"] .ag-we-rope-tip {
+  border-color: var(--primary, #D97757);
+  color: #ffd9b8;
 }
 
 #ag-we-quick-btn[data-paused="1"] .ag-we-q-dot {

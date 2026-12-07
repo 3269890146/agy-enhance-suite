@@ -730,27 +730,163 @@
     } catch {}
   }
 
-  // ── 入口一：右上角悬浮极简按钮 ──────────────────────────────────────────────
+  // ── 入口一：顶部可左右拖动 & 向下拉绳打开壁纸库的猫娘拉绳挂件 ────────────────
+  const ROPE_X_STORAGE_KEY = 'ag_we_rope_x_ratio_v1';
+  const ROPE_WIDTH_PX = 72;
+  const ROPE_PULL_TRIGGER_PX = 34;
+  const ROPE_PULL_MAX_PX = 74;
+
+  function loadRopeXRatio() {
+    try {
+      const rawStr = window.localStorage?.getItem(ROPE_X_STORAGE_KEY);
+      if (rawStr !== null && rawStr !== undefined && rawStr !== '') {
+        const raw = Number(rawStr);
+        if (Number.isFinite(raw) && raw >= 0 && raw <= 1) return raw;
+      }
+    } catch {}
+    // 默认停靠在窗口偏右上区域，避开系统关闭/分屏按钮
+    return 0.84;
+  }
+
+  function saveRopeXRatio(ratio) {
+    try {
+      window.localStorage?.setItem(ROPE_X_STORAGE_KEY, String(Math.max(0, Math.min(1, ratio))));
+    } catch {}
+  }
+
+  function applyRopeHorizontalPos(el, ratio) {
+    if (!el) return;
+    const vw = window.innerWidth || 1280;
+    const minX = 16;
+    const maxX = Math.max(minX, vw - ROPE_WIDTH_PX - 116);
+    const x = Math.round(minX + (maxX - minX) * Math.max(0, Math.min(1, ratio)));
+    el.style.left = `${x}px`;
+    if (x > vw - 220) {
+      el.setAttribute('data-edge', 'right');
+    } else if (x < 140) {
+      el.setAttribute('data-edge', 'left');
+    } else {
+      el.removeAttribute('data-edge');
+    }
+  }
+
+  let ropeXRatio = loadRopeXRatio();
+  const onRopeWindowResize = () => {
+    const el = document.getElementById(QUICK_BTN_ID);
+    if (el) applyRopeHorizontalPos(el, ropeXRatio);
+  };
+  window.addEventListener('resize', onRopeWindowResize, { passive: true });
+  registerCleanup(() => window.removeEventListener('resize', onRopeWindowResize));
+
   function syncQuickButton() {
     if (!document.body) return;
     let btn = document.getElementById(QUICK_BTN_ID);
     if (!btn) {
-      btn = document.createElement('button');
-      btn.type = 'button';
+      btn = document.createElement('div');
       btn.id = QUICK_BTN_ID;
+      btn.setAttribute('role', 'button');
+      btn.setAttribute('tabindex', '0');
       btn.setAttribute('data-ag-we-ui', '1');
-      btn.title = '左键打开「动态壁纸」控制台 · 右键切换下一张壁纸';
-      btn.innerHTML = `<span class="ag-we-q-dot"></span><span>壁纸</span>`;
-      btn.addEventListener('click', (e) => {
+      btn.setAttribute('aria-label', '壁纸库 · 沿顶部拖动 / 向下拉打开');
+      btn.innerHTML =
+        `<div class="ag-we-rope-ext"></div>` +
+        `<img class="ag-we-rope-img" src="${DAEMON_BASE}/api/assets/rope-gemini.png" alt="壁纸库拉绳挂件" draggable="false" />` +
+        `<div class="ag-we-rope-tip">壁纸库 · 沿顶部拖动 / 向下拉打开</div>`;
+
+      const extEl = btn.querySelector('.ag-we-rope-ext');
+      const tipEl = btn.querySelector('.ag-we-rope-tip');
+      const defaultTipText = '壁纸库 · 沿顶部拖动 / 向下拉打开';
+      const armedTipText = '松手打开壁纸库 ✨';
+
+      let dragState = null;
+
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
-        openWallpaperSettingsTab();
+        const rect = btn.getBoundingClientRect();
+        dragState = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          originLeft: rect.left,
+          mode: 'pending', // pending | move | pull
+          pullPx: 0,
+        };
+        try { btn.setPointerCapture(e.pointerId); } catch {}
+      });
+
+      btn.addEventListener('pointermove', (e) => {
+        if (!dragState || e.pointerId !== dragState.pointerId) return;
+        const dx = e.clientX - dragState.startX;
+        const dy = e.clientY - dragState.startY;
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dy);
+
+        if (dragState.mode === 'pending' && (absX > 6 || absY > 6)) {
+          // 明显向下拽进入「拉绳」模式，否则进入「沿顶部左右滑动」模式
+          dragState.mode = dy > 6 && dy > absX * 0.9 ? 'pull' : 'move';
+          btn.setAttribute(dragState.mode === 'pull' ? 'data-pulling' : 'data-dragging', '1');
+        }
+
+        if (dragState.mode === 'move') {
+          const vw = window.innerWidth || 1280;
+          const minX = 16;
+          const maxX = Math.max(minX, vw - ROPE_WIDTH_PX - 116);
+          const nextX = Math.max(minX, Math.min(maxX, dragState.originLeft + dx));
+          ropeXRatio = maxX > minX ? (nextX - minX) / (maxX - minX) : 0.84;
+          applyRopeHorizontalPos(btn, ropeXRatio);
+        } else if (dragState.mode === 'pull') {
+          const rawPull = Math.max(0, dy);
+          // 橡皮筋阻尼曲线：前段跟手、后段渐增阻力
+          const damped = Math.min(ROPE_PULL_MAX_PX, rawPull * 0.72);
+          dragState.pullPx = damped;
+          if (extEl) extEl.style.height = `${Math.round(damped)}px`;
+          const armed = damped >= ROPE_PULL_TRIGGER_PX;
+          btn.setAttribute('data-armed', armed ? '1' : '0');
+          if (tipEl) tipEl.textContent = armed ? armedTipText : defaultTipText;
+        }
+      });
+
+      const finishGesture = (e, cancelled) => {
+        if (!dragState || (e && e.pointerId !== dragState.pointerId)) return;
+        const finished = dragState;
+        dragState = null;
+        try { btn.releasePointerCapture(finished.pointerId); } catch {}
+        btn.removeAttribute('data-dragging');
+        btn.removeAttribute('data-pulling');
+        btn.removeAttribute('data-armed');
+        if (extEl) extEl.style.height = '0px';
+        if (tipEl) tipEl.textContent = defaultTipText;
+
+        if (cancelled) return;
+        if (finished.mode === 'move') {
+          saveRopeXRatio(ropeXRatio);
+        } else if (finished.mode === 'pull') {
+          if (finished.pullPx >= ROPE_PULL_TRIGGER_PX) {
+            openWallpaperSettingsTab();
+          }
+        } else if (finished.mode === 'pending') {
+          // 轻轻单击也可以直接打开壁纸控制台
+          openWallpaperSettingsTab();
+        }
+      };
+
+      btn.addEventListener('pointerup', (e) => finishGesture(e, false));
+      btn.addEventListener('pointercancel', (e) => finishGesture(e, true));
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openWallpaperSettingsTab();
+        }
       });
       btn.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         e.stopPropagation();
         void switchNextWallpaper();
       });
+
+      applyRopeHorizontalPos(btn, ropeXRatio);
       document.body.appendChild(btn);
     }
     const s = state.settings;
@@ -947,7 +1083,7 @@
       `      <label class="ag-we-chk"><input type="checkbox" id="ag-we-c-live" ${s.sceneLive ? 'checked' : ''} />WebWallGL 场景实时渲染</label>` +
       `      <label class="ag-we-chk"><input type="checkbox" id="ag-we-c-mute" ${s.muted ? 'checked' : ''} />壁纸静音</label>` +
       `      <label class="ag-we-chk"><input type="checkbox" id="ag-we-c-blurpause" ${s.pauseOnBlur ? 'checked' : ''} />窗口失焦自动省电暂停</label>` +
-      `      <label class="ag-we-chk"><input type="checkbox" id="ag-we-c-quickbtn" ${s.showQuickBtn ? 'checked' : ''} />显示右上角悬浮快捷钮</label>` +
+      `      <label class="ag-we-chk"><input type="checkbox" id="ag-we-c-quickbtn" ${s.showQuickBtn ? 'checked' : ''} />显示顶部猫娘拉绳挂件</label>` +
       `      <label class="ag-we-chk"><input type="checkbox" id="ag-we-c-effort" ${s.effortSliderEnabled !== false ? 'checked' : ''} />模型菜单推理等级滑块</label>` +
       `      <label class="ag-we-chk"><input type="checkbox" id="ag-we-c-fcm" ${s.fileContextMenuEnabled !== false ? 'checked' : ''} />产出文件右键打开文件夹</label>` +
       `      <label class="ag-we-chk"><input type="checkbox" id="ag-we-c-carousel" ${s.carouselEnabled ? 'checked' : ''} />每 <input type="number" id="ag-we-n-mins" min="1" max="1440" value="${s.carouselMinutes || 15}" style="width:46px;padding:1px 4px;border:1px solid var(--border);border-radius:4px;background:transparent;color:inherit;text-align:center;" /> 分钟自动轮播</label>` +
