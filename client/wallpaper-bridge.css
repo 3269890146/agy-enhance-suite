@@ -562,3 +562,24 @@ html[data-ag-we-active="1"][data-ag-we-glass="1"] :is(pre, .code-block, .monaco-
   font-size: 10.5px;
   color: var(--ag-ta-muted, var(--muted-foreground));
 }
+
+/* 3. 设置页「主题配色」按钮栏中的独立 Wallpaper 图标选项 */
+[data-slot="toggle-group"][data-ag-theme-toggle-group="1"] button[data-ag-we-theme-btn="1"] {
+  order: 99;
+}
+
+[data-slot="toggle-group"][data-ag-theme-toggle-group="1"] button[data-ag-we-theme-btn="1"][data-pressed],
+[data-slot="toggle-group"][data-ag-theme-toggle-group="1"] button[data-ag-we-theme-btn="1"][aria-pressed="true"] {
+  background-color: var(--background, var(--card, #ffffff)) !important;
+  color: var(--foreground, currentColor) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14) !important;
+}
+
+/* 当选中 Wallpaper 时，弱化同组原色卡按钮的激活高亮，明确当前处于动态壁纸模式 */
+[data-slot="toggle-group"][data-ag-theme-toggle-group="1"][data-ag-we-mode="1"] button:not([data-ag-we-theme-btn="1"])[data-pressed],
+[data-slot="toggle-group"][data-ag-theme-toggle-group="1"][data-ag-we-mode="1"] button:not([data-ag-we-theme-btn="1"])[aria-pressed="true"],
+[data-slot="toggle-group"][data-ag-theme-toggle-group="1"][data-ag-we-mode="1"] button:not([data-ag-we-theme-btn="1"])[data-state="on"] {
+  opacity: 0.5 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}

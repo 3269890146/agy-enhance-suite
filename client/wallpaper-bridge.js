@@ -11,7 +11,24 @@
   const NAV_SECTION_FALLBACK_ID = 'ag-we-nav-section';
   const NAV_BTN_ID = 'ag-we-nav-btn';
   const PANEL_ID = 'ag-we-settings-panel';
+  const UI_STYLE_ID = 'ag-we-ui-style';
   const LIVE_WATCHDOG_MS = 25000;
+
+  // 独立挂载不受船板「原版配色」禁用的样式表，避免原版模式下左侧「动态壁纸」图标放大或样式错乱
+  function ensureUiStyleSheet() {
+    const cssText = typeof window.__AG_WE_CSS_TEXT__ === 'string' ? window.__AG_WE_CSS_TEXT__ : '';
+    if (!cssText || !document.head) return;
+    let st = document.getElementById(UI_STYLE_ID);
+    if (!st) {
+      st = document.createElement('style');
+      st.id = UI_STYLE_ID;
+      document.head.appendChild(st);
+    }
+    if (st.textContent !== cssText) {
+      st.textContent = cssText;
+    }
+    st.disabled = false;
+  }
 
   let engineBlobUrl = null;
   let engineBlobPromise = null;
@@ -53,6 +70,11 @@
   const cleanups = [];
   const registerCleanup = (fn) => cleanups.push(fn);
 
+  ensureUiStyleSheet();
+  registerCleanup(() => {
+    document.getElementById(UI_STYLE_ID)?.remove();
+  });
+
   // ── 辅助工具 ────────────────────────────────────────────────────────────────
   function esc(str) {
     return String(str ?? '')
@@ -89,10 +111,21 @@
   }
 
   // ── 液态玻璃 CSS 变量与宿主标记同步 ─────────────────────────────────────────
+  function ensureUserCustomStyleActive(wantActive) {
+    // 船板在切到「原版配色」时会把 #antigravity-user-custom-style 设为 disabled=true；
+    // 当用户在设置里主动点选「Wallpaper」选项时，必须重新启用该样式表以恢复壁纸舞台与液态玻璃效果。
+    const userStyle = document.getElementById('antigravity-user-custom-style');
+    if (userStyle && wantActive && userStyle.disabled) {
+      userStyle.disabled = false;
+    }
+  }
+
   function applyRootVisualVars() {
     const root = document.documentElement;
     const s = state.settings;
     const active = Boolean(state.connected && s && s.enabled && state.current);
+    ensureUiStyleSheet();
+    ensureUserCustomStyleActive(active);
     if (active) {
       root.setAttribute('data-ag-we-active', '1');
       root.setAttribute('data-ag-we-glass', s.glassEnabled ? '1' : '0');
@@ -144,14 +177,34 @@
       stage = document.createElement('div');
       stage.id = STAGE_ID;
       stage.setAttribute('data-ag-we-ui', '1');
+      // 写入关键内联定位样式，保证即使外部样式表被临时禁用也绝不会退化成流式块把页面顶出白条
+      stage.style.cssText = 'position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;user-select:none;-webkit-user-select:none;';
+      const layerCss = 'position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;';
       stage.innerHTML =
-        `<div class="ag-we-poster"></div>` +
-        `<video class="ag-we-video" playsinline loop preload="auto"></video>` +
-        `<iframe class="ag-we-iframe" allow="autoplay"></iframe>` +
-        `<div class="ag-we-scrim"></div>`;
+        `<div class="ag-we-poster" style="${layerCss}"></div>` +
+        `<video class="ag-we-video" style="${layerCss}" playsinline loop preload="auto"></video>` +
+        `<iframe class="ag-we-iframe" style="${layerCss}" allow="autoplay"></iframe>` +
+        `<div class="ag-we-scrim" style="${layerCss}"></div>`;
       document.body.prepend(stage);
     }
     return stage;
+  }
+
+  function destroyStage() {
+    clearWatchdog();
+    state.lastRenderedKey = '';
+    state.renderMode = 'idle';
+    const stage = document.getElementById(STAGE_ID);
+    if (!stage) return;
+    const video = stage.querySelector('.ag-we-video');
+    const iframe = stage.querySelector('.ag-we-iframe');
+    if (video) {
+      try { video.pause(); } catch {}
+      video.removeAttribute('src');
+      try { video.load(); } catch {}
+    }
+    resetIframe(iframe);
+    stage.remove();
   }
 
   function clearWatchdog() {
@@ -311,28 +364,21 @@
 
   function renderStageWallpaper(force = false) {
     applyRootVisualVars();
+    syncThemeWallpaperOption();
     const s = state.settings;
     const wp = state.current;
+
+    if (!state.connected || !s || !s.enabled || !wp) {
+      destroyStage();
+      return;
+    }
+
     const stage = ensureStage();
     if (!stage) return;
 
     const poster = stage.querySelector('.ag-we-poster');
     const video = stage.querySelector('.ag-we-video');
     const iframe = stage.querySelector('.ag-we-iframe');
-
-    if (!state.connected || !s || !s.enabled || !wp) {
-      clearWatchdog();
-      state.lastRenderedKey = '';
-      state.renderMode = 'idle';
-      poster.style.backgroundImage = '';
-      poster.setAttribute('data-hidden', '1');
-      video.removeAttribute('src');
-      video.load();
-      video.setAttribute('data-ready', '0');
-      resetIframe(iframe);
-      stage.hidden = true;
-      return;
-    }
 
     stage.hidden = false;
     const renderKey = `${wp.id}|${wp.type}|${s.sceneLive ? 1 : 0}|${s.fit || 'cover'}`;
@@ -1010,8 +1056,98 @@
     renderWallpaperGrid();
   }
 
+  /**
+   * 在设置页「主题配色」按钮栏中挂载独立「Wallpaper」选项（1:1 复刻同组图标按钮样式并排在最右侧末尾）：
+   *   - 选其他任意配色按钮时，自动关闭动态壁纸，保持纯净纯色主题；
+   *   - 点击「Wallpaper」按钮时，启用动态壁纸与液态毛玻璃。
+   */
+  function syncThemeWallpaperOption() {
+    if (disposed) return;
+    const weActive = Boolean(state.settings?.enabled);
+    const groups = document.querySelectorAll('[data-slot="toggle-group"][data-ag-theme-toggle-group="1"]');
+    for (const group of groups) {
+      if (weActive) {
+        group.setAttribute('data-ag-we-mode', '1');
+      } else {
+        group.removeAttribute('data-ag-we-mode');
+      }
+
+      const refBtn =
+        group.querySelector('button[data-ag-native-theme-slot="light"]') ||
+        group.querySelector('button:not([data-ag-we-theme-btn="1"])');
+
+      let wpBtn = group.querySelector('button[data-ag-we-theme-btn="1"]');
+      if (!wpBtn) {
+        wpBtn = document.createElement('button');
+        wpBtn.type = 'button';
+        wpBtn.setAttribute('data-ag-we-theme-btn', '1');
+        wpBtn.setAttribute('data-ag-we-ui', '1');
+        wpBtn.setAttribute('title', 'Wallpaper（动态壁纸与液态玻璃）');
+        wpBtn.setAttribute('aria-label', 'Wallpaper（动态壁纸与液态玻璃）');
+        wpBtn.style.order = '99';
+        if (refBtn && refBtn.className) {
+          wpBtn.className = refBtn.className;
+        }
+        wpBtn.innerHTML =
+          `<span class="shrink-0 flex items-center">` +
+          `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+          `  <rect x="3" y="4" width="18" height="15" rx="2.5"/>` +
+          `  <path d="m7 15 3.8-3.8a1 1 0 0 1 1.4 0L15 14l1.8-1.8a1 1 0 0 1 1.4 0L21 15"/>` +
+          `  <circle cx="8.5" cy="9" r="1.2"/>` +
+          `</svg>` +
+          `</span>`;
+        group.appendChild(wpBtn);
+      } else {
+        wpBtn.style.order = '99';
+        if (refBtn && refBtn.className && wpBtn.className !== refBtn.className) {
+          wpBtn.className = refBtn.className;
+        }
+      }
+
+      if (weActive) {
+        wpBtn.setAttribute('data-pressed', '');
+        wpBtn.setAttribute('aria-pressed', 'true');
+      } else {
+        wpBtn.removeAttribute('data-pressed');
+        wpBtn.setAttribute('aria-pressed', 'false');
+      }
+
+      if (!group.__ag_we_theme_group_bound) {
+        group.__ag_we_theme_group_bound = true;
+        group.addEventListener('click', (e) => {
+          const target = e.target;
+          if (!(target instanceof Element)) return;
+          const btn = target.closest('button');
+          if (!btn || !group.contains(btn)) return;
+
+          if (btn.getAttribute('data-ag-we-theme-btn') === '1') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (state.settings) state.settings.enabled = true;
+            ensureUserCustomStyleActive(true);
+            renderStageWallpaper(true);
+            void saveSettings({ enabled: true });
+            return;
+          }
+
+          // 点击同组其他任意配色按钮 -> 立即关闭动态壁纸，保证常规配色绝不混入壁纸
+          if (state.settings?.enabled) {
+            state.settings.enabled = false;
+            destroyStage();
+            applyRootVisualVars();
+            syncThemeWallpaperOption();
+            void saveSettings({ enabled: false });
+          } else {
+            syncThemeWallpaperOption();
+          }
+        }, true);
+      }
+    }
+  }
+
   function syncSettingsModal() {
     if (disposed || !document.body) return;
+    syncThemeWallpaperOption();
     const modal = findActiveSettingsModal();
     if (!modal) {
       if (state.tabActive) state.tabActive = false;
@@ -1036,7 +1172,7 @@
       navBtn.setAttribute('data-ag-we-ui', '1');
       navBtn.setAttribute('data-active', state.tabActive ? '1' : '0');
       navBtn.innerHTML =
-        `<svg class="ag-we-nav-icon" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">` +
+        `<svg class="ag-we-nav-icon" width="15" height="15" style="width:15px;height:15px;flex:0 0 auto" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">` +
         `  <rect x="3" y="4" width="18" height="14" rx="2.5"/>` +
         `  <path d="m7 14 3.5-3.5 3 3 2.5-2.5L19 14"/><circle cx="8.5" cy="8.5" r="1.2"/>` +
         `</svg><span>动态壁纸</span>`;
@@ -1151,10 +1287,11 @@
     clearWatchdog();
     document.documentElement.removeAttribute('data-ag-we-active');
     document.documentElement.removeAttribute('data-ag-we-glass');
-    document.getElementById(STAGE_ID)?.remove();
+    destroyStage();
     document.getElementById(PANEL_ID)?.remove();
     document.getElementById(NAV_SECTION_FALLBACK_ID)?.remove();
-    document.querySelectorAll('[data-ag-we-ui]').forEach((el) => el.remove());
+    document.querySelectorAll('[data-ag-we-ui], button[data-ag-we-theme-btn="1"]').forEach((el) => el.remove());
+    document.querySelectorAll('[data-ag-we-mode]').forEach((el) => el.removeAttribute('data-ag-we-mode'));
     document.querySelectorAll('.settings-modal-container[data-ag-we-tab-active]').forEach((el) => el.removeAttribute('data-ag-we-tab-active'));
   });
 

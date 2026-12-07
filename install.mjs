@@ -186,9 +186,14 @@ function syncUiToChuanban() {
   cfg.modules = { ...(cfg.modules || {}), customCss: true, customJs: true };
   writeFileSync(CHUANBAN_CFG, JSON.stringify(cfg, null, 2), 'utf8');
 
-  writeFileSync(CHUANBAN_CSS, readFileSync(CLIENT_CSS, 'utf8'), 'utf8');
+  const cssText = readFileSync(CLIENT_CSS, 'utf8');
+  writeFileSync(CHUANBAN_CSS, cssText, 'utf8');
   const bridgeJs = readFileSync(CLIENT_JS, 'utf8');
-  const addonChunks = [];
+  const addonChunks = [
+    // 将完整扩展样式同时注入 JS 侧，确保在“原版配色”禁用 #antigravity-user-custom-style 时，
+    // 动态壁纸控制台面板、主题图标与点击「Wallpaper」按钮仍可独立生效而不散架
+    `window.__AG_WE_CSS_TEXT__ = ${JSON.stringify(cssText)};`,
+  ];
   if (existsSync(CLIENT_EFFORT_SLIDER_JS)) {
     const effortJs = readFileSync(CLIENT_EFFORT_SLIDER_JS, 'utf8');
     // 禁用插件自身自动启动，交由 wallpaper-bridge.js 通过受控开关与 ctx.onCleanup 统一管理生命周期
